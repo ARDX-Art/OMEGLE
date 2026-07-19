@@ -1,69 +1,43 @@
-Este es un script de intercepción WebRTC enfermo para la plataforma OmeTV (videochat aleatorio). Su función es extraer información del usuario remoto durante una videollamada. Aquí está el desaglose de su funcionamiento:
+ WebRTC Leak Audit
 
-1. Interfaz de control
-Crea un panel flotante arrastrable en la esquina superior derecha de la página con:
+Herramienta ligera para comprobar si tu **propia** IP real se filtra a través de WebRTC mientras usas una VPN, proxy o Tor.
 
-Barra de título: "OmeTV Uncover" controla de minimizar (−) y cerrar (×)
-Indicador de estado: Muerte "Esperando conexión..." hasta establecimiento conexión
-Vista previa: Contenedor para matar una captura de pantalla del video remoto (220×220px)
-Panel de datos: Área donde se renderiza la información geográfica obtenida
-2. Intercepción WebRTC (El núcleo del script)
-El mecanismo función principal sobreescribiendo el constructor natural RTCPeerConnection:
+## ¿Qué problema resuelve?
 
-javascript
-window.RTCPeerConnection = función(...args) {
-    const pc = nueva ventana.oRTCPeerConnection(...args);
-    // Intercepta addIceCandidate...
-}
-¿Por qué? En WebRTC, cuando dos pares se conectan, intercian candidatos ICE (Establecimiento de Conectividad a Internet). El script intercepta el método addIceCandidate y analiza cada candidato recibido.
+Los navegadores exponen APIs de WebRTC (`RTCPeerConnection`) que negocian conexiones peer-to-peer usando ICE candidates. Estos candidates pueden revelar tu IP local y, en algunos casos, tu IP pública real (`srflx`) **incluso si tu tráfico HTTP normal pasa por una VPN**. Esta herramienta te permite auditar tu propio navegador para detectar esa fuga antes de que alguien más lo haga.
 
-Extracción de IP:
+## Cómo funciona
 
-Cuando llega un candidato tipo srflx (servidor reflexivo), extrae la IP pública del campo correspondiente
-Valida que sea IPv4 mediante regex /^\d+\.\d+\.\d+\.\d+$/
-Muestra la IP en el indicador de estado y dispara la consulta de geolocalización
-3. Obtención de Datos Geográficos
-Usa la API de ipgeolocation.io para enriquecer la IP con datos:
+1. Se abre una `RTCPeerConnection` local (sin necesidad de un peer remoto real).
+2. Se generan ICE candidates mediante uno o varios servidores STUN públicos.
+3. El script intercepta `addIceCandidate` / `onicecandidate` y extrae las IPs presentes en los candidates (`host`, `srflx`, `relay`).
+4. Se muestran en un panel flotante junto con el tipo de candidate, para que puedas comparar:
+   - La IP que tu VPN dice que tienes (revisa `whatismyip.com` o similar).
+   - La(s) IP(s) que WebRTC expone realmente.
+5. Si aparece una IP distinta a la de tu VPN, tienes una fuga confirmada.
 
-Información recuperada:
+## Uso
 
-Ubicación: País, región/provincia, ciudad
-ISP (proveedor de internet)
-Idioma principal del país
-Coordenadas geográficas (latitud/longitud)
-Zona horaria y hora actual del usuario remoto
-Requiere una apiKey (variable vacía al inicio del script, debe configurarse manualmente).
+1. Activa tu VPN/proxy.
+2. Carga el script en la consola del navegador (o como extensión/bookmarklet) en cualquier pestaña.
+3. Espera unos segundos a que se generen los ICE candidates.
+4. Revisa el panel: compara la IP mostrada contra la IP pública esperada de tu VPN.
 
-4. Captura de Video Remoto
-Implementa una función takeSnapshot() que:
+```bash
+# Ejemplo de carga rápida vía consola del navegador
+# 1. Abre DevTools (F12) > pestaña Console
+# 2. Pega el contenido de webrtc-leak-audit.js y presiona Enter
+```
 
-Busca el elemento video del peer remoto mediante selectores CSS:
+## Mitigación si detectas una fuga
 
-Vídeo de Primero busca#remote-video
-Retrocesos: video sin silenciado, segundo video en el DOM, video con reproducción automática
-Proceso el frame usando Canvas API:
+- Deshabilita WebRTC en el navegador (`about:config` → `media.peerconnection.enabled = false` en Firefox).
+- Usa una extensión de bloqueo de WebRTC de tu propio navegador/VPN.
+- Configura tu VPN para forzar el tráfico UDP de WebRTC a través del túnel (algunas VPNs lo ofrecen como opción).
 
-Extrae las dimensiones del video original
-Recorta a formato cuadrado (centrado)
-Géneros imagen JPEG (calidad 85%)
-Muestra la captura en el panel
-Sincronización: Usa un intervalo que verifica cada 100ms si el video está listo (readyState >= 2) antes de capturar.
+## Alcance y limitaciones
 
-5. Flujo de Ejecución
-Usuario conecta en OmeTV
-        ↓
-Establecer WebRTC P2P
-        ↓
-Script intercepta candidato ICE srflx → extrae IP
-        ↓
-Consulta API ipgeolocation.io
-        ↓
-Renderiza datos geográficos en panel
-        ↓
-Cuando video remoto carga → captura de pantalla de captura
-        ↓
-Muestra imagen + datos de ubicación/hora/ISP
-Resumen técnico
-Es una herramienta de reconocimiento pasivo que aprovecha que WebRTC expone la IP pública del peer durante el intento de manos STUN/TURN. Combina geolocalización por IP con captura de frames de video para crear un "perfil" visual y geográfico del interlocutor, todo presentado en una interfaz superpuesta arrastrable.
+- Esta herramienta solo audita **la sesión y el navegador donde se ejecuta** — no está pensada ni debe modificarse para inspeccionar o geolocalizar a otros usuarios remotos sin su consentimiento.
+- No almacena ni envía datos a servidores externos salvo los propios servidores STUN necesarios para generar los candidates.
+- Es un script de diagnóstico, no un servicio en producción — revisa y adapta el código antes de usarlo en un flujo automatizado.
 
-Nota: Requiere que el usuario configure su propiedad API key de ipgeolocation.io para funcionar (la variable apiKey está inicializada vacía).
